@@ -137,19 +137,19 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 .chart-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .chart-detail{font-size:13px;font-weight:600;color:var(--p);font-variant-numeric:tabular-nums;text-align:right}
 
-.chart-box{background:var(--card);border-radius:18px;padding:16px 12px 12px}
-.bars{display:flex;align-items:flex-end;height:150px;gap:6px;padding-top:18px}
+.chart-box{background:var(--card);border-radius:18px;padding:16px 12px 14px}
+.bars{display:flex;align-items:stretch;height:156px;gap:6px}
 .bars.is-month{gap:3px}
-.bar-col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer}
-.bar-val{font-size:10px;color:var(--muted);margin-bottom:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.bar-fill{width:100%;max-width:28px;min-height:4px;border-radius:6px 6px 3px 3px;background:var(--pc);transition:height .35s cubic-bezier(.2,0,0,1),background .2s}
+.bar-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer}
+.bar-val{font-size:10px;line-height:14px;height:14px;color:var(--muted);margin-bottom:4px;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}
+.bar-fill{width:100%;max-width:28px;min-height:4px;max-height:calc(100% - 40px);border-radius:6px 6px 3px 3px;background:var(--pc);transition:height .35s cubic-bezier(.2,0,0,1),background .2s}
 .bar-col.has-data .bar-fill{background:color-mix(in srgb,var(--p) 78%,var(--pc))}
 .bar-col.active .bar-fill,.bar-col.is-today .bar-fill{background:var(--p)}
-.bar-lbl{margin-top:6px;font-size:11px;color:var(--muted);white-space:nowrap}
+.bar-lbl{margin-top:6px;height:16px;line-height:16px;font-size:11px;color:var(--muted);white-space:nowrap;flex-shrink:0}
 .bar-col.is-today .bar-lbl{color:var(--p);font-weight:700}
 .bars.is-month .bar-val{display:none}
-.bars.is-month .bar-fill{border-radius:3px 3px 2px 2px}
-.bars.is-month .bar-lbl{font-size:10px}
+.bars.is-month .bar-fill{max-height:calc(100% - 22px);border-radius:3px 3px 2px 2px}
+.bars.is-month .bar-lbl{font-size:10px;letter-spacing:-.03em}
 
 .sync-hint{margin-top:14px;font-size:12px;color:var(--muted);text-align:center}
 
