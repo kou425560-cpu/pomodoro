@@ -1,0 +1,15 @@
+{
+  "name": "pomodoro",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "POMO_KV",
+      "id": "fbbeae1d65284c24ba77eceeb8500c1d"
+    }
+  ]
+}

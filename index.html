@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ポモドーロ</title>
+<meta name="theme-color" content="#FFF8F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ポモドーロ">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="focus">
+<main class="app">
+  <header>
+    <h1>ポモドーロ</h1>
+    <div class="header-actions">
+      <button id="openStats" class="icon-btn" aria-label="統計">
+        <svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg>
+      </button>
+      <button id="toggleTheme" class="icon-btn" aria-label="ダークモードに切り替え">
+        <svg class="i-moon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 0 0 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>
+      </button>
+      <button id="openSettings" class="icon-btn" aria-label="設定">
+        <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="モード">
+    <button role="tab" data-mode="focus" aria-selected="true">集中</button>
+    <button role="tab" data-mode="short" aria-selected="false">小休憩</button>
+    <button role="tab" data-mode="long" aria-selected="false">長休憩</button>
+  </nav>
+
+  <section class="timer" aria-live="off">
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="track" cx="100" cy="100" r="90"/>
+        <circle class="bar" id="progress" cx="100" cy="100" r="90"/>
+      </svg>
+      <div class="time"><span id="time">25:00</span><span id="label">集中する時間</span></div>
+    </div>
+  </section>
+
+  <div class="dots" id="dots" aria-hidden="true"></div>
+
+  <div class="controls">
+    <button id="reset" class="icon-btn" aria-label="リセット">
+      <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+    </button>
+    <button id="toggle" class="fab" aria-label="開始">
+      <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      <svg class="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+    </button>
+    <button id="skip" class="icon-btn" aria-label="スキップ">
+      <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+    </button>
+  </div>
+
+  <p class="stats">今日の集中 <b id="count">0</b> 回</p>
+</main>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- 統計シート -->
+<aside class="sheet sheet-stats" id="statsSheet" inert aria-label="統計">
+  <div class="sheet-head">
+    <h2>統計</h2>
+    <div class="header-actions">
+      <button id="syncNowBtn" class="icon-btn" aria-label="今すぐ同期" hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+      </button>
+      <button data-close class="icon-btn" aria-label="閉じる">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <span class="kpi-label">連続達成</span>
+      <strong class="kpi-val" id="statStreak">0日</strong>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">累計時間</span>
+      <strong class="kpi-val" id="statTotal">0分</strong>
+    </div>
+    <div class="kpi">
+      <span class="kpi-label">今日の集中</span>
+      <strong class="kpi-val" id="statToday">0分</strong>
+    </div>
+  </div>
+
+  <div class="chart-head">
+    <div class="seg" role="tablist" aria-label="期間切り替え">
+      <button type="button" data-range="week" aria-checked="true">週間 (7日)</button>
+      <button type="button" data-range="month" aria-checked="false">月間 (30日)</button>
+    </div>
+    <span class="chart-detail" id="chartDetail">合計 0分</span>
+  </div>
+
+  <div class="chart-box">
+    <div class="bars" id="chartBars" role="img" aria-label="集中時間の棒グラフ"></div>
+  </div>
+
+  <p class="sync-hint" id="statsSyncHint">設定から同期コードを発行すると他の端末と記録を連携できます</p>
+</aside>
+
+<!-- 設定シート -->
+<aside class="sheet" id="sheet" inert aria-label="設定">
+  <div class="sheet-head">
+    <h2>設定</h2>
+    <button data-close class="icon-btn" aria-label="閉じる">
+      <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+  </div>
+
+  <div class="row">
+    <span>集中</span>
+    <div class="stepper">
+      <button data-k="focus" data-d="-1" aria-label="集中を1分減らす">−</button>
+      <output data-out="focus"></output>
+      <button data-k="focus" data-d="1" aria-label="集中を1分増やす">＋</button>
+    </div>
+  </div>
+  <div class="row">
+    <span>小休憩</span>
+    <div class="stepper">
+      <button data-k="short" data-d="-1" aria-label="小休憩を1分減らす">−</button>
+      <output data-out="short"></output>
+      <button data-k="short" data-d="1" aria-label="小休憩を1分増やす">＋</button>
+    </div>
+  </div>
+  <div class="row">
+    <span>長休憩</span>
+    <div class="stepper">
+      <button data-k="long" data-d="-1" aria-label="長休憩を1分減らす">−</button>
+      <output data-out="long"></output>
+      <button data-k="long" data-d="1" aria-label="長休憩を1分増やす">＋</button>
+    </div>
+  </div>
+  <div class="row">
+    <span>長休憩の間隔</span>
+    <div class="stepper">
+      <button data-k="interval" data-d="-1" aria-label="長休憩の間隔を1回減らす">−</button>
+      <output data-out="interval"></output>
+      <button data-k="interval" data-d="1" aria-label="長休憩の間隔を1回増やす">＋</button>
+    </div>
+  </div>
+
+  <label class="row">
+    <span>自動で次のセッションへ進む</span>
+    <input type="checkbox" id="auto" class="switch">
+  </label>
+
+  <label class="row">
+    <span>終了音</span>
+    <input type="checkbox" id="sound" class="switch">
+  </label>
+
+  <div class="sound-opts" id="soundOpts">
+    <div class="row row-col">
+      <span>音色</span>
+      <div class="seg" role="radiogroup" aria-label="終了音の音色">
+        <button type="button" data-tone="bell" aria-checked="true">ベル</button>
+        <button type="button" data-tone="marimba" aria-checked="false">木琴</button>
+        <button type="button" data-tone="chime" aria-checked="false">チャイム</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>音量</span>
+      <div class="slider-wrap">
+        <input type="range" id="volume" min="0" max="100" step="5" aria-label="音量">
+        <output id="volOut">70%</output>
+      </div>
+    </div>
+  </div>
+
+  <hr class="sep">
+
+  <div class="sync-box">
+    <div class="sync-title">
+      <span>端末間の記録同期</span>
+      <small id="syncStatus">未連携</small>
+    </div>
+
+    <div id="syncUnlinked">
+      <button type="button" id="createCodeBtn" class="btn-primary">新しい同期コードを発行</button>
+      <div class="code-form">
+        <input type="text" id="codeInput" placeholder="別の端末のコード (例: A7K2-9M4P)" maxlength="20" autocomplete="off" spellcheck="false">
+        <button type="button" id="linkCodeBtn" class="btn-sub">連携</button>
+      </div>
+    </div>
+
+    <div id="syncLinked" hidden>
+      <div class="code-display">
+        <code id="activeCode">----</code>
+        <button type="button" id="copyCodeBtn" class="btn-sub">コピー</button>
+        <button type="button" id="unlinkCodeBtn" class="btn-ghost">解除</button>
+      </div>
+      <p class="sync-note">別の端末で上記のコードを入力すると、集中履歴が自動で統合されます。</p>
+    </div>
+  </div>
+</aside>
+<script src="app.js"></script>
+</body>
+</html>
