@@ -44,6 +44,7 @@ let chartRange = 'week';
 let selectedBarDay = '';
 
 let mode = 'focus', remain = cfg.focus * 60, end = 0, tid = 0, cycle = 0, ctx, lock;
+let lastKeepAlive = 0;
 const total = () => cfg[mode] * 60;
 
 // テーマ適用
@@ -84,10 +85,28 @@ function render() {
   paint();
 }
 
-function ensureAudio() {
+async function ensureAudio() {
   try {
     ctx ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') {
+      await ctx.resume();
+    }
+  } catch {}
+}
+
+// iOS Safariで待機中に音声エンジンが休止するのを防ぐ無音キープアライブ
+function keepAudioAlive() {
+  if (!cfg.sound || !ctx) return;
+  const now = Date.now();
+  if (now - lastKeepAlive < 5000) return;
+  lastKeepAlive = now;
+  try {
+    if (ctx.state !== 'running') ctx.resume();
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
   } catch {}
 }
 
@@ -95,13 +114,23 @@ function set(m) { stop(); mode = m; remain = total(); render(); }
 function stop() { clearInterval(tid); tid = 0; release(); }
 function start() {
   ensureAudio();
+  lastKeepAlive = 0;
+  keepAudioAlive();
   wake();
   end = Date.now() + remain * 1000;
   tid = setInterval(tick, 250);
   render();
 }
 function pause() { remain = Math.max(0, (end - Date.now()) / 1000); stop(); render(); }
-function tick() { remain = (end - Date.now()) / 1000; remain <= 0 ? finish() : paint(); }
+function tick() {
+  remain = (end - Date.now()) / 1000;
+  if (remain <= 0) {
+    finish();
+  } else {
+    keepAudioAlive();
+    paint();
+  }
+}
 
 function finish() {
   beep();
@@ -120,9 +149,9 @@ function finish() {
 }
 
 // 終了音（ベル・木琴・やわらかいチャイム）
-function beep(force = false) {
+async function beep(force = false) {
   if ((!cfg.sound && !force) || cfg.volume <= 0) return;
-  ensureAudio();
+  await ensureAudio();
   if (!ctx) return;
 
   const vol = cfg.volume;
@@ -350,8 +379,15 @@ $('#skip').onclick = () => {
 };
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(b.dataset.mode));
 
+document.addEventListener('pointerdown', () => {
+  if (tid) ensureAudio();
+}, { passive: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && tid) { tick(); wake(); }
+  if (document.visibilityState === 'visible' && tid) {
+    ensureAudio();
+    tick();
+    wake();
+  }
 });
 document.addEventListener('keydown', e => {
   if (e.code === 'Space' && !e.target.closest('button,input')) { e.preventDefault(); $('#toggle').click(); }
