@@ -36,6 +36,7 @@
     <button role="tab" data-mode="focus" aria-selected="true">集中</button>
     <button role="tab" data-mode="short" aria-selected="false">小休憩</button>
     <button role="tab" data-mode="long" aria-selected="false">長休憩</button>
+    <button role="tab" data-mode="stopwatch" aria-selected="false" aria-label="ストップウォッチ">計測</button>
   </nav>
 
   <section class="timer" aria-live="off">
@@ -99,14 +100,37 @@
 
   <div class="chart-head">
     <div class="seg" role="tablist" aria-label="期間切り替え">
-      <button type="button" data-range="week" aria-checked="true">週間 (7日)</button>
-      <button type="button" data-range="month" aria-checked="false">月間 (30日)</button>
+      <button type="button" data-range="week" aria-checked="true" aria-label="週間 (7日)">週間</button>
+      <button type="button" data-range="month" aria-checked="false" aria-label="月間 (30日)">月間</button>
+      <button type="button" data-range="half" aria-checked="false" aria-label="半年 (26週)">半年</button>
     </div>
     <span class="chart-detail" id="chartDetail">合計 0分</span>
   </div>
 
   <div class="chart-box">
     <div class="bars" id="chartBars" role="img" aria-label="集中時間の棒グラフ"></div>
+    <div class="heatmap-wrap" id="heatmapWrap" hidden>
+      <div class="hm-layout">
+        <div class="hm-days" aria-hidden="true">
+          <span></span><span>月</span><span></span><span>水</span><span></span><span>金</span><span></span>
+        </div>
+        <div class="hm-scroll" id="hmScroll">
+          <div class="hm-inner">
+            <div class="hm-months" id="hmMonths" aria-hidden="true"></div>
+            <div class="hm-grid" id="hmGrid" role="grid" aria-label="直近26週間の集中カレンダー"></div>
+          </div>
+        </div>
+      </div>
+      <div class="hm-legend" aria-hidden="true">
+        <span>少</span>
+        <i class="hm-swatch lv-0" title="0分"></i>
+        <i class="hm-swatch lv-1" title="1〜29分"></i>
+        <i class="hm-swatch lv-2" title="30〜59分"></i>
+        <i class="hm-swatch lv-3" title="60〜119分"></i>
+        <i class="hm-swatch lv-4" title="120分以上"></i>
+        <span>多</span>
+      </div>
+    </div>
   </div>
 
   <p class="sync-hint" id="statsSyncHint">設定から同期コードを発行すると他の端末と記録を連携できます</p>
