@@ -1,20 +1,56 @@
 (() => {
 const $ = s => document.querySelector(s);
 const C = 2 * Math.PI * 90;
-const LABEL = { focus: '集中する時間', short: 'ひと休み', long: 'しっかり休む' };
+const LABEL = {
+  focus: '集中する時間',
+  short: 'ひと休み',
+  long: 'しっかり休む',
+  stopwatch: 'ストップウォッチ（記録なし）'
+};
 const LIM = { focus: [1, 90], short: [1, 30], long: [1, 60], interval: [2, 10] };
-const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? { ...d, ...v } : d; } catch { return d; } };
+const WEEK_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
+const SW_KEY = 'pomo-sw';
+const HM_WEEKS = 26;
+
+const load = (k, d) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(k));
+    return v && typeof v === 'object' ? { ...d, ...v } : d;
+  } catch {
+    return d;
+  }
+};
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+const formatDateKey = d => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 const dayKey = (offsetDays = 0) => {
   const d = new Date();
+  d.setHours(12, 0, 0, 0);
   d.setDate(d.getDate() + offsetDays);
-  return d.toLocaleDateString('sv');
+  return formatDateKey(d);
 };
 const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+const fmtSw = s => {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+};
 const fmtMins = m => {
   if (m < 60) return `${m}分`;
   const h = Math.floor(m / 60), r = m % 60;
   return r ? `${h}時間${r}分` : `${h}時間`;
+};
+const fmtDetailLabel = (dateKey, mins, count) => {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const wk = WEEK_NAMES[new Date(y, m - 1, d, 12).getDay()];
+  return `${y}/${m}/${d} (${wk}): ${fmtMins(mins)} (${count}回)`;
 };
 
 let cfg = load('pomo-cfg', {
@@ -29,7 +65,7 @@ let cfg = load('pomo-cfg', {
   theme: ''
 });
 
-// 履歴データ: { "YYYY-MM-DD": { count: 回数, mins: 集中分数 } }
+// 履歴データ: { "YYYY-MM-DD": { count: 回数, mins: 集中分数 } } (既存形式を維持)
 let history = load('pomo-hist', {});
 
 // 旧バージョン(pomo-stat)からのデータ引き継ぎ
@@ -39,11 +75,33 @@ if (legacyStat && legacyStat.day && legacyStat.count > 0 && !history[legacyStat.
   save('pomo-hist', history);
 }
 
+// ストップウォッチ状態（学習記録とは完全分離）
+const readSw = () => {
+  const raw = load(SW_KEY, { running: false, startAt: 0, elapsedMs: 0 });
+  const startAt = Math.max(0, Number(raw.startAt) || 0);
+  const elapsedMs = Math.max(0, Number(raw.elapsedMs) || 0);
+  return {
+    running: !!raw.running && startAt > 0,
+    startAt,
+    elapsedMs
+  };
+};
+let sw = readSw();
+const saveSw = () => save(SW_KEY, sw);
+const getSwElapsedMs = () => {
+  if (!sw.running) return Math.max(0, sw.elapsedMs);
+  return Math.max(0, sw.elapsedMs + Math.max(0, Date.now() - sw.startAt));
+};
+
 let syncCode = localStorage.getItem('pomo-sync-code') || '';
 let chartRange = 'week';
 let selectedBarDay = '';
+let statsDefaultDetail = '期間合計 0分';
 
+let view = 'pomo'; // 'pomo' | 'stopwatch'
 let mode = 'focus', remain = cfg.focus * 60, end = 0, tid = 0, cycle = 0, ctx, lock;
+let swTid = 0;
+let lastSwTitleSec = -1;
 let lastKeepAlive = 0;
 const total = () => cfg[mode] * 60;
 
@@ -66,21 +124,43 @@ function renderDots() {
 }
 
 function paint() {
+  const timeEl = $('#time');
+  if (view === 'stopwatch') {
+    const ms = getSwElapsedMs();
+    const secs = Math.floor(ms / 1000);
+    const text = fmtSw(secs);
+    timeEl.textContent = text;
+    timeEl.classList.toggle('is-long', secs >= 3600);
+    const frac = (ms % 60000) / 60000;
+    $('#progress').style.strokeDashoffset = C * (1 - frac);
+    document.title = sw.running ? `計測 ${text} ・ ポモドーロ` : 'ポモドーロ';
+    return;
+  }
+
+  timeEl.classList.remove('is-long');
   const secs = Math.ceil(remain);
-  $('#time').textContent = fmt(secs);
+  timeEl.textContent = fmt(secs);
   $('#progress').style.strokeDashoffset = C * (1 - remain / total());
-  document.title = tid ? fmt(secs) + ' ・ ポモドーロ' : 'ポモドーロ';
+  if (tid) {
+    document.title = `${fmt(secs)} ・ ポモドーロ`;
+  } else if (sw.running) {
+    document.title = `計測 ${fmtSw(Math.floor(getSwElapsedMs() / 1000))} ・ ポモドーロ`;
+  } else {
+    document.title = 'ポモドーロ';
+  }
 }
 
 function render() {
-  document.body.dataset.mode = mode;
-  $('#label').textContent = LABEL[mode];
-  $('#toggle').classList.toggle('running', !!tid);
-  $('#toggle').setAttribute('aria-label', tid ? '一時停止' : '開始');
-  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
+  const activeMode = view === 'stopwatch' ? 'stopwatch' : mode;
+  const isRunning = view === 'stopwatch' ? sw.running : !!tid;
+  document.body.dataset.mode = activeMode;
+  $('#label').textContent = LABEL[activeMode];
+  $('#toggle').classList.toggle('running', isRunning);
+  $('#toggle').setAttribute('aria-label', isRunning ? '一時停止' : '開始');
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === activeMode));
   renderDots();
   const todayData = history[dayKey(0)] || { count: 0, mins: 0 };
-  $('#count').textContent = todayData.count;
+  $('#count').textContent = todayData.count || 0;
   $('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--s').trim();
   paint();
 }
@@ -110,15 +190,16 @@ function keepAudioAlive() {
   } catch {}
 }
 
-function set(m) { stop(); mode = m; remain = total(); render(); }
-function stop() { clearInterval(tid); tid = 0; release(); }
+// ポモドーロ制御
+function set(m) { stop(); view = 'pomo'; mode = m; remain = total(); render(); }
+function stop() { clearInterval(tid); tid = 0; syncWakeLock(); }
 function start() {
   ensureAudio();
   lastKeepAlive = 0;
   keepAudioAlive();
-  wake();
   end = Date.now() + remain * 1000;
   tid = setInterval(tick, 250);
+  syncWakeLock();
   render();
 }
 function pause() { remain = Math.max(0, (end - Date.now()) / 1000); stop(); render(); }
@@ -128,7 +209,7 @@ function tick() {
     finish();
   } else {
     keepAudioAlive();
-    paint();
+    if (view === 'pomo') paint();
   }
 }
 
@@ -139,13 +220,64 @@ function finish() {
     cycle++;
     const today = dayKey(0);
     const cur = history[today] || { count: 0, mins: 0 };
-    history[today] = { count: cur.count + 1, mins: cur.mins + cfg.focus };
+    history[today] = { count: (Number(cur.count) || 0) + 1, mins: (Number(cur.mins) || 0) + cfg.focus };
     save('pomo-hist', history);
     if (syncCode) syncWithCloud();
   }
   const next = mode === 'focus' ? (cycle % cfg.interval === 0 ? 'long' : 'short') : 'focus';
-  set(next);
+  stop();
+  mode = next;
+  remain = total();
   if (cfg.auto) start();
+  render();
+  if (document.body.classList.contains('open-stats')) renderStats();
+}
+
+// ストップウォッチ制御（記録なし・localStorageで画面クローズ後も継続）
+function startSwLoop() {
+  if (swTid) return;
+  lastSwTitleSec = -1;
+  swTid = setInterval(() => {
+    if (view === 'stopwatch') {
+      paint();
+    } else if (!tid && sw.running) {
+      const sec = Math.floor(getSwElapsedMs() / 1000);
+      if (sec !== lastSwTitleSec) {
+        lastSwTitleSec = sec;
+        document.title = `計測 ${fmtSw(sec)} ・ ポモドーロ`;
+      }
+    }
+  }, 100);
+}
+function stopSwLoop() {
+  clearInterval(swTid);
+  swTid = 0;
+}
+function startSw() {
+  if (sw.running) return;
+  sw.running = true;
+  sw.startAt = Date.now();
+  saveSw();
+  startSwLoop();
+  syncWakeLock();
+  render();
+}
+function pauseSw() {
+  if (!sw.running) return;
+  sw.elapsedMs = getSwElapsedMs();
+  sw.running = false;
+  sw.startAt = 0;
+  saveSw();
+  stopSwLoop();
+  syncWakeLock();
+  render();
+}
+function resetSw() {
+  sw = { running: false, startAt: 0, elapsedMs: 0 };
+  saveSw();
+  stopSwLoop();
+  syncWakeLock();
+  render();
 }
 
 // 終了音（ベル・木琴・やわらかいチャイム）
@@ -203,16 +335,23 @@ async function beep(force = false) {
   }
 }
 
-async function wake() { try { lock = await navigator.wakeLock?.request('screen'); } catch {} }
-function release() { lock?.release().catch(() => {}); lock = null; }
+async function syncWakeLock() {
+  const need = !!tid || (view === 'stopwatch' && sw.running);
+  if (need && !lock) {
+    try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  } else if (!need && lock) {
+    lock.release().catch(() => {});
+    lock = null;
+  }
+}
 
-// ================= 統計・グラフ描画 =================
+// ================= 統計・グラフ・ヒートマップ描画 =================
 function calcStreak() {
   let streak = 0;
-  let offset = (history[dayKey(0)]?.count || 0) > 0 ? 0 : -1;
+  let offset = (Number(history[dayKey(0)]?.count) || 0) > 0 ? 0 : -1;
   while (true) {
     const d = dayKey(offset);
-    if ((history[d]?.count || 0) > 0) {
+    if ((Number(history[d]?.count) || 0) > 0) {
       streak++;
       offset--;
     } else {
@@ -222,41 +361,149 @@ function calcStreak() {
   return streak;
 }
 
-function renderStats() {
+function getHeatmapLevel(mins) {
+  if (mins <= 0) return 0;
+  if (mins < 30) return 1;
+  if (mins < 60) return 2;
+  if (mins < 120) return 3;
+  return 4;
+}
+
+function renderHeatmap(scrollToEnd = false) {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const todayKey = formatDateKey(today);
+  const endSat = new Date(today);
+  endSat.setDate(today.getDate() + (6 - today.getDay()));
+  const startDate = new Date(endSat);
+  startDate.setDate(endSat.getDate() - (HM_WEEKS * 7 - 1));
+
+  // 月ラベル計算（重なり防止のため最低2列間隔）
+  const monthMarks = [];
+  let lastLabelCol = -99;
+  for (let w = 0; w < HM_WEEKS; w++) {
+    let monthNum = null;
+    for (let d = 0; d < 7; d++) {
+      const cd = new Date(startDate);
+      cd.setDate(startDate.getDate() + w * 7 + d);
+      if (cd.getDate() === 1) {
+        monthNum = cd.getMonth() + 1;
+        break;
+      }
+    }
+    if (w === 0 && monthNum === null) {
+      const nextHasFirst = Array.from({ length: 7 }, (_, d) => {
+        const cd = new Date(startDate);
+        cd.setDate(startDate.getDate() + 7 + d);
+        return cd.getDate() === 1;
+      }).some(Boolean);
+      if (!nextHasFirst) {
+        monthNum = startDate.getMonth() + 1;
+      }
+    }
+    if (monthNum !== null && w - lastLabelCol >= 2) {
+      monthMarks.push({ col: w + 1, label: `${monthNum}月` });
+      lastLabelCol = w;
+    }
+  }
+  $('#hmMonths').innerHTML = monthMarks
+    .map(m => `<span style="grid-column:${m.col}">${m.label}</span>`)
+    .join('');
+
+  let rangeTotal = 0;
+  let activeDays = 0;
+  let selectedText = '';
+  const cells = [];
+
+  for (let w = 0; w < HM_WEEKS; w++) {
+    for (let d = 0; d < 7; d++) {
+      const cd = new Date(startDate);
+      cd.setDate(startDate.getDate() + w * 7 + d);
+      if (cd > today) {
+        cells.push('<span class="hm-cell is-future" aria-hidden="true"></span>');
+        continue;
+      }
+      const key = formatDateKey(cd);
+      const v = history[key] || { count: 0, mins: 0 };
+      const mins = Number(v.mins) || 0;
+      const count = Number(v.count) || 0;
+      rangeTotal += mins;
+      if (mins > 0) activeDays++;
+
+      const lv = getHeatmapLevel(mins);
+      const label = fmtDetailLabel(key, mins, count);
+      if (selectedBarDay === key) selectedText = label;
+
+      const cls = [
+        'hm-cell',
+        `lv-${lv}`,
+        key === todayKey ? 'is-today' : '',
+        selectedBarDay === key ? 'active' : ''
+      ].filter(Boolean).join(' ');
+
+      cells.push(`<button type="button" class="${cls}" data-day="${key}" data-mins="${mins}" data-count="${count}" aria-label="${label}" title="${label}"></button>`);
+    }
+  }
+
+  $('#hmGrid').innerHTML = cells.join('');
+  statsDefaultDetail = `合計 ${fmtMins(rangeTotal)} ・ ${activeDays}日記録`;
+  $('#chartDetail').textContent = selectedText || statsDefaultDetail;
+
+  if (scrollToEnd) {
+    requestAnimationFrame(() => {
+      const scroller = $('#hmScroll');
+      scroller.scrollLeft = scroller.scrollWidth;
+    });
+  }
+}
+
+function renderStats(scrollHeatmap = false) {
   const allDays = Object.values(history);
-  const totalMins = allDays.reduce((s, v) => s + (v.mins || 0), 0);
-  const todayMins = history[dayKey(0)]?.mins || 0;
+  const totalMins = allDays.reduce((s, v) => s + (Number(v?.mins) || 0), 0);
+  const todayMins = Number(history[dayKey(0)]?.mins) || 0;
 
   $('#statStreak').textContent = `${calcStreak()}日`;
   $('#statTotal').textContent = fmtMins(totalMins);
   $('#statToday').textContent = fmtMins(todayMins);
 
+  const barsEl = $('#chartBars');
+  const hmWrap = $('#heatmapWrap');
+
+  if (chartRange === 'half') {
+    barsEl.hidden = true;
+    hmWrap.hidden = false;
+    renderHeatmap(scrollHeatmap);
+    return;
+  }
+
+  barsEl.hidden = false;
+  hmWrap.hidden = true;
+
   const daysCount = chartRange === 'week' ? 7 : 30;
   const items = [];
   for (let i = daysCount - 1; i >= 0; i--) {
-    const k = dayKey(-i);
     const d = new Date();
+    d.setHours(12, 0, 0, 0);
     d.setDate(d.getDate() - i);
+    const k = formatDateKey(d);
     const v = history[k] || { count: 0, mins: 0 };
     items.push({
       key: k,
       dateObj: d,
-      mins: v.mins || 0,
-      count: v.count || 0,
+      mins: Number(v.mins) || 0,
+      count: Number(v.count) || 0,
       isToday: i === 0
     });
   }
 
   const rangeTotal = items.reduce((s, x) => s + x.mins, 0);
   const maxMins = Math.max(25, ...items.map(x => x.mins));
-  const barsEl = $('#chartBars');
   barsEl.className = 'bars' + (chartRange === 'month' ? ' is-month' : '');
 
-  const weekNames = ['日', '月', '火', '水', '木', '金', '土'];
   barsEl.innerHTML = items.map((item, idx) => {
-    const pct = Math.round((item.mins / maxMins) * 100);
+    const pct = item.mins > 0 ? Math.max(4, (item.mins / maxMins) * 100) : 0;
     const lbl = chartRange === 'week'
-      ? (item.isToday ? '今日' : weekNames[item.dateObj.getDay()])
+      ? (item.isToday ? '今日' : WEEK_NAMES[item.dateObj.getDay()])
       : (item.isToday ? '今日' : (idx % 5 === 0 ? `${item.dateObj.getMonth() + 1}/${item.dateObj.getDate()}` : ''));
     const cls = [
       'bar-col',
@@ -267,20 +514,20 @@ function renderStats() {
 
     return `<div class="${cls}" data-day="${item.key}" data-mins="${item.mins}" data-count="${item.count}">
       <span class="bar-val">${item.mins > 0 ? item.mins : ''}</span>
-      <div class="bar-fill" style="height:${Math.max(4, pct)}%"></div>
+      <div class="bar-track"><div class="bar-fill" style="height:${pct.toFixed(1)}%"></div></div>
       <span class="bar-lbl">${lbl}</span>
     </div>`;
   }).join('');
 
+  statsDefaultDetail = `期間合計 ${fmtMins(rangeTotal)}`;
   if (selectedBarDay) {
     const target = items.find(x => x.key === selectedBarDay);
     if (target) {
-      const m = target.dateObj.getMonth() + 1, d = target.dateObj.getDate();
-      $('#chartDetail').textContent = `${m}/${d}: ${fmtMins(target.mins)} (${target.count}回)`;
+      $('#chartDetail').textContent = fmtDetailLabel(target.key, target.mins, target.count);
       return;
     }
   }
-  $('#chartDetail').textContent = `期間合計 ${fmtMins(rangeTotal)}`;
+  $('#chartDetail').textContent = statsDefaultDetail;
 }
 
 // ================= クラウド同期 (Cloudflare KV) =================
@@ -288,8 +535,8 @@ function mergeLocal(remoteHist) {
   for (const [day, val] of Object.entries(remoteHist || {})) {
     const cur = history[day] || { count: 0, mins: 0 };
     history[day] = {
-      count: Math.max(cur.count || 0, Number(val.count) || 0),
-      mins: Math.max(cur.mins || 0, Number(val.mins) || 0)
+      count: Math.max(Number(cur.count) || 0, Number(val.count) || 0),
+      mins: Math.max(Number(cur.mins) || 0, Number(val.mins) || 0)
     };
   }
   save('pomo-hist', history);
@@ -355,9 +602,9 @@ const openSheet = type => {
     $('#sheet').inert = false;
   } else {
     selectedBarDay = '';
-    renderStats();
     document.body.classList.add('open-stats');
     $('#statsSheet').inert = false;
+    renderStats(chartRange === 'half');
   }
 };
 
@@ -371,22 +618,69 @@ $('#toggleTheme').onclick = () => {
   save('pomo-cfg', cfg);
   applyTheme();
 };
-$('#toggle').onclick = () => (tid ? pause() : start());
-$('#reset').onclick = () => set(mode);
+
+$('#toggle').onclick = () => {
+  if (view === 'stopwatch') {
+    sw.running ? pauseSw() : startSw();
+  } else {
+    tid ? pause() : start();
+  }
+};
+
+$('#reset').onclick = () => {
+  if (view === 'stopwatch') {
+    resetSw();
+  } else {
+    set(mode);
+  }
+};
+
 $('#skip').onclick = () => {
+  if (view === 'stopwatch') return;
   const next = mode === 'focus' ? ((cycle + 1) % cfg.interval === 0 ? 'long' : 'short') : 'focus';
   set(next);
 };
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => set(b.dataset.mode));
+
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.onclick = () => {
+    const target = b.dataset.mode;
+    if (target === 'stopwatch') {
+      view = 'stopwatch';
+      if (sw.running) startSwLoop();
+      syncWakeLock();
+      render();
+      return;
+    }
+    if (view === 'stopwatch') {
+      view = 'pomo';
+      if (!sw.running) stopSwLoop();
+      if (target === mode) {
+        syncWakeLock();
+        render();
+        return;
+      }
+    }
+    set(target);
+  };
+});
 
 document.addEventListener('pointerdown', () => {
   if (tid) ensureAudio();
 }, { passive: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && tid) {
-    ensureAudio();
-    tick();
-    wake();
+  if (document.visibilityState === 'visible') {
+    if (tid) { ensureAudio(); tick(); }
+    if (sw.running) { startSwLoop(); paint(); }
+    syncWakeLock();
+  }
+});
+window.addEventListener('storage', e => {
+  if (e.key === SW_KEY) {
+    sw = readSw();
+    if (sw.running) startSwLoop();
+    else stopSwLoop();
+    syncWakeLock();
+    render();
   }
 });
 document.addEventListener('keydown', e => {
@@ -400,7 +694,7 @@ document.querySelectorAll('[data-range]').forEach(b => {
     chartRange = b.dataset.range;
     selectedBarDay = '';
     document.querySelectorAll('[data-range]').forEach(x => x.setAttribute('aria-checked', x === b));
-    renderStats();
+    renderStats(chartRange === 'half');
   };
 });
 $('#chartBars').onclick = e => {
@@ -409,6 +703,26 @@ $('#chartBars').onclick = e => {
   selectedBarDay = selectedBarDay === col.dataset.day ? '' : col.dataset.day;
   renderStats();
 };
+$('#hmGrid').onclick = e => {
+  const cell = e.target.closest('.hm-cell:not(.is-future)');
+  if (!cell) return;
+  selectedBarDay = selectedBarDay === cell.dataset.day ? '' : cell.dataset.day;
+  renderStats(false);
+};
+$('#hmGrid').addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse') return;
+  const cell = e.target.closest('.hm-cell:not(.is-future)');
+  if (!cell) return;
+  $('#chartDetail').textContent = fmtDetailLabel(cell.dataset.day, Number(cell.dataset.mins) || 0, Number(cell.dataset.count) || 0);
+});
+$('#hmGrid').addEventListener('pointerleave', () => {
+  if (selectedBarDay) {
+    const v = history[selectedBarDay] || { count: 0, mins: 0 };
+    $('#chartDetail').textContent = fmtDetailLabel(selectedBarDay, Number(v.mins) || 0, Number(v.count) || 0);
+  } else {
+    $('#chartDetail').textContent = statsDefaultDetail;
+  }
+});
 $('#syncNowBtn').onclick = () => syncWithCloud(false);
 
 // 設定画面内イベント
@@ -432,7 +746,10 @@ $('#sheet').addEventListener('click', e => {
     save('pomo-cfg', cfg);
     syncSheet();
     if (k === 'interval') renderDots();
-    if (!tid && k === mode) { remain = total(); render(); }
+    if (!tid && k === mode) {
+      remain = total();
+      if (view === 'pomo') render();
+    }
     return;
   }
   const toneBtn = e.target.closest('[data-tone]');
@@ -503,6 +820,11 @@ $('#unlinkCodeBtn').onclick = () => {
 applyTheme();
 syncSheet();
 updateSyncUI();
+if (sw.running) {
+  view = 'stopwatch';
+  startSwLoop();
+  syncWakeLock();
+}
 render();
 if (syncCode) syncWithCloud(false);
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
