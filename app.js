@@ -9,7 +9,9 @@ const LABEL = {
 };
 const LIM = { focus: [1, 90], short: [1, 30], long: [1, 60], interval: [2, 10] };
 const WEEK_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
+const VALID_MODES = ['focus', 'short', 'long'];
 const SW_KEY = 'pomo-sw';
+const POMO_KEY = 'pomo-pomo';
 const HM_WEEKS = 26;
 
 const load = (k, d) => {
@@ -93,17 +95,92 @@ const getSwElapsedMs = () => {
   return Math.max(0, sw.elapsedMs + Math.max(0, Date.now() - sw.startAt));
 };
 
+// ポモドーロ進行状態（リロード・タブクローズ保護用、学習記録とは別キー）
+const readPomo = () => {
+  const fallback = {
+    mode: 'focus',
+    running: false,
+    remain: cfg.focus * 60,
+    end: 0,
+    cycle: 0,
+    sessionTotalSec: 0
+  };
+  let raw;
+  try {
+    raw = JSON.parse(localStorage.getItem(POMO_KEY));
+  } catch {
+    return fallback;
+  }
+  if (!raw || typeof raw !== 'object') return fallback;
+  const m = VALID_MODES.includes(raw.mode) ? raw.mode : 'focus';
+  const defaultSec = cfg[m] * 60;
+  const cycleVal = Math.max(0, Math.floor(Number(raw.cycle) || 0));
+  const sessionTotal = m === 'focus' ? Math.max(0, Number(raw.sessionTotalSec) || 0) : 0;
+  const endVal = Math.max(0, Number(raw.end) || 0);
+  const running = !!raw.running && endVal > 0;
+  const rawRemain = Number(raw.remain);
+  const capSec = sessionTotal > 0 ? sessionTotal : defaultSec;
+  let remainVal = Number.isFinite(rawRemain) ? Math.max(0, Math.min(rawRemain, capSec)) : defaultSec;
+  let cleanTotal = sessionTotal;
+  if (running) {
+    remainVal = Math.max(0, (endVal - Date.now()) / 1000);
+  } else if (remainVal <= 0) {
+    remainVal = defaultSec;
+    cleanTotal = 0;
+  }
+  return {
+    mode: m,
+    running,
+    remain: remainVal,
+    end: running ? endVal : 0,
+    cycle: cycleVal,
+    sessionTotalSec: cleanTotal
+  };
+};
+
 let syncCode = localStorage.getItem('pomo-sync-code') || '';
 let chartRange = 'week';
 let selectedBarDay = '';
 let statsDefaultDetail = '期間合計 0分';
 
+const initialPomo = readPomo();
 let view = 'pomo'; // 'pomo' | 'stopwatch'
-let mode = 'focus', remain = cfg.focus * 60, end = 0, tid = 0, cycle = 0, ctx, lock;
+let mode = initialPomo.mode;
+let remain = initialPomo.remain;
+let end = initialPomo.end;
+let tid = 0;
+let cycle = initialPomo.cycle;
+let sessionTotalSec = initialPomo.sessionTotalSec;
+let ctx, lock;
 let swTid = 0;
 let lastSwTitleSec = -1;
 let lastKeepAlive = 0;
-const total = () => cfg[mode] * 60;
+let labelNotice = '';
+let noticeTid = 0;
+
+const total = () => (mode === 'focus' && sessionTotalSec > 0 ? sessionTotalSec : cfg[mode] * 60);
+
+const savePomo = () => {
+  save(POMO_KEY, {
+    mode,
+    running: !!tid,
+    remain: tid ? Math.max(0, (end - Date.now()) / 1000) : Math.max(0, remain),
+    end: tid ? end : 0,
+    cycle,
+    sessionTotalSec: mode === 'focus' ? sessionTotalSec : 0
+  });
+};
+
+function showLabelNotice(msg) {
+  clearTimeout(noticeTid);
+  labelNotice = msg;
+  if (view === 'pomo') $('#label').textContent = msg;
+  noticeTid = setTimeout(() => {
+    labelNotice = '';
+    noticeTid = 0;
+    if (view === 'pomo') $('#label').textContent = LABEL[mode];
+  }, 2800);
+}
 
 // テーマ適用
 function applyTheme() {
@@ -140,7 +217,7 @@ function paint() {
   timeEl.classList.remove('is-long');
   const secs = Math.ceil(remain);
   timeEl.textContent = fmt(secs);
-  $('#progress').style.strokeDashoffset = C * (1 - remain / total());
+  $('#progress').style.strokeDashoffset = C * (1 - Math.min(1, remain / total()));
   if (tid) {
     document.title = `${fmt(secs)} ・ ポモドーロ`;
   } else if (sw.running) {
@@ -154,7 +231,7 @@ function render() {
   const activeMode = view === 'stopwatch' ? 'stopwatch' : mode;
   const isRunning = view === 'stopwatch' ? sw.running : !!tid;
   document.body.dataset.mode = activeMode;
-  $('#label').textContent = LABEL[activeMode];
+  $('#label').textContent = view === 'pomo' && labelNotice ? labelNotice : LABEL[activeMode];
   $('#toggle').classList.toggle('running', isRunning);
   $('#toggle').setAttribute('aria-label', isRunning ? '一時停止' : '開始');
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === activeMode));
@@ -190,19 +267,60 @@ function keepAudioAlive() {
   } catch {}
 }
 
+// 途中終了した集中セッションの経過分数を記録（count・cycleは増やさない）
+function recordPartialFocus() {
+  if (mode !== 'focus' || sessionTotalSec <= 0) return 0;
+  const currentRemain = tid ? Math.max(0, (end - Date.now()) / 1000) : Math.max(0, remain);
+  const displayedRemain = Math.ceil(currentRemain);
+  const elapsedSec = Math.max(0, sessionTotalSec - displayedRemain);
+  const mins = Math.floor(elapsedSec / 60);
+  sessionTotalSec = 0; // 二重計上を防ぐため先にリセット
+  if (mins <= 0) return 0;
+
+  const today = dayKey(0);
+  const cur = history[today] || { count: 0, mins: 0 };
+  history[today] = {
+    count: Number(cur.count) || 0,
+    mins: (Number(cur.mins) || 0) + mins
+  };
+  save('pomo-hist', history);
+  if (syncCode) syncWithCloud();
+  showLabelNotice(`${fmtMins(mins)}を記録しました`);
+  if (document.body.classList.contains('open-stats')) renderStats();
+  return mins;
+}
+
 // ポモドーロ制御
-function set(m) { stop(); view = 'pomo'; mode = m; remain = total(); render(); }
+function set(m) {
+  recordPartialFocus();
+  stop();
+  view = 'pomo';
+  mode = m;
+  remain = total();
+  savePomo();
+  render();
+}
 function stop() { clearInterval(tid); tid = 0; syncWakeLock(); }
 function start() {
   ensureAudio();
   lastKeepAlive = 0;
   keepAudioAlive();
+  if (remain <= 0) remain = total();
+  if (mode === 'focus' && sessionTotalSec <= 0) {
+    sessionTotalSec = Math.round(remain);
+  }
   end = Date.now() + remain * 1000;
   tid = setInterval(tick, 250);
+  savePomo();
   syncWakeLock();
   render();
 }
-function pause() { remain = Math.max(0, (end - Date.now()) / 1000); stop(); render(); }
+function pause() {
+  remain = Math.max(0, (end - Date.now()) / 1000);
+  stop();
+  savePomo();
+  render();
+}
 function tick() {
   remain = (end - Date.now()) / 1000;
   if (remain <= 0) {
@@ -213,22 +331,37 @@ function tick() {
   }
 }
 
-function finish() {
-  beep();
-  navigator.vibrate?.([200, 100, 200]);
+function finish({ fromRestore = false } = {}) {
+  if (!fromRestore) {
+    beep();
+    navigator.vibrate?.([200, 100, 200]);
+  }
+  let completedMins = 0;
   if (mode === 'focus') {
+    completedMins = sessionTotalSec > 0 ? Math.max(1, Math.round(sessionTotalSec / 60)) : cfg.focus;
     cycle++;
     const today = dayKey(0);
     const cur = history[today] || { count: 0, mins: 0 };
-    history[today] = { count: (Number(cur.count) || 0) + 1, mins: (Number(cur.mins) || 0) + cfg.focus };
+    history[today] = {
+      count: (Number(cur.count) || 0) + 1,
+      mins: (Number(cur.mins) || 0) + completedMins
+    };
     save('pomo-hist', history);
     if (syncCode) syncWithCloud();
   }
   const next = mode === 'focus' ? (cycle % cfg.interval === 0 ? 'long' : 'short') : 'focus';
   stop();
+  sessionTotalSec = 0;
   mode = next;
   remain = total();
-  if (cfg.auto) start();
+  if (!fromRestore && cfg.auto) {
+    start();
+  } else {
+    savePomo();
+  }
+  if (fromRestore && completedMins > 0) {
+    showLabelNotice(`${fmtMins(completedMins)}を記録しました`);
+  }
   render();
   if (document.body.classList.contains('open-stats')) renderStats();
 }
@@ -346,17 +479,17 @@ async function syncWakeLock() {
 }
 
 // ================= 統計・グラフ・ヒートマップ描画 =================
+const hasDayRecord = d => {
+  const v = history[d];
+  return (Number(v?.mins) || 0) > 0 || (Number(v?.count) || 0) > 0;
+};
+
 function calcStreak() {
   let streak = 0;
-  let offset = (Number(history[dayKey(0)]?.count) || 0) > 0 ? 0 : -1;
-  while (true) {
-    const d = dayKey(offset);
-    if ((Number(history[d]?.count) || 0) > 0) {
-      streak++;
-      offset--;
-    } else {
-      break;
-    }
+  let offset = hasDayRecord(dayKey(0)) ? 0 : -1;
+  while (hasDayRecord(dayKey(offset))) {
+    streak++;
+    offset--;
   }
   return streak;
 }
@@ -659,6 +792,9 @@ document.querySelectorAll('.tabs button').forEach(b => {
         render();
         return;
       }
+    } else if (target === mode) {
+      // 選択中のタブを再クリックしても誤リセット・途中記録しない
+      return;
     }
     set(target);
   };
@@ -674,6 +810,9 @@ document.addEventListener('visibilitychange', () => {
     syncWakeLock();
   }
 });
+window.addEventListener('pagehide', () => {
+  if (tid || sessionTotalSec > 0) savePomo();
+});
 window.addEventListener('storage', e => {
   if (e.key === SW_KEY) {
     sw = readSw();
@@ -681,6 +820,10 @@ window.addEventListener('storage', e => {
     else stopSwLoop();
     syncWakeLock();
     render();
+  } else if (e.key === 'pomo-hist') {
+    history = load('pomo-hist', {});
+    render();
+    if (document.body.classList.contains('open-stats')) renderStats();
   }
 });
 document.addEventListener('keydown', e => {
@@ -746,8 +889,9 @@ $('#sheet').addEventListener('click', e => {
     save('pomo-cfg', cfg);
     syncSheet();
     if (k === 'interval') renderDots();
-    if (!tid && k === mode) {
+    if (!tid && k === mode && !(k === 'focus' && sessionTotalSec > 0)) {
       remain = total();
+      savePomo();
       if (view === 'pomo') render();
     }
     return;
@@ -820,11 +964,18 @@ $('#unlinkCodeBtn').onclick = () => {
 applyTheme();
 syncSheet();
 updateSyncUI();
-if (sw.running) {
-  view = 'stopwatch';
-  startSwLoop();
-  syncWakeLock();
+if (initialPomo.running) {
+  if (remain <= 0) {
+    finish({ fromRestore: true });
+  } else {
+    tid = setInterval(tick, 250);
+  }
 }
+if (sw.running) {
+  startSwLoop();
+  if (!tid) view = 'stopwatch';
+}
+syncWakeLock();
 render();
 if (syncCode) syncWithCloud(false);
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
