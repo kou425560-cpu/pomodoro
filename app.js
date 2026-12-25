@@ -157,8 +157,13 @@ let lastSwTitleSec = -1;
 let lastKeepAlive = 0;
 let labelNotice = '';
 let noticeTid = 0;
+let cycleNoticeTid = 0;
 
 const total = () => (mode === 'focus' && sessionTotalSec > 0 ? sessionTotalSec : cfg[mode] * 60);
+const getCyclePos = () => {
+  const iv = cfg.interval;
+  return mode === 'long' && cycle > 0 && cycle % iv === 0 ? iv : cycle % iv;
+};
 
 const savePomo = () => {
   save(POMO_KEY, {
@@ -190,14 +195,22 @@ function applyTheme() {
   $('meta[name=theme-color]').content = getComputedStyle(document.body).getPropertyValue('--s').trim();
 }
 
+function updateCycleStatus() {
+  const iv = cfg.interval;
+  const n = getCyclePos();
+  $('#cycleStatus').textContent = cycleNoticeTid ? 'リセットしました' : `現在 ${n}/${iv} 回`;
+  $('#resetCycleBtn').disabled = n === 0;
+}
+
 function renderDots() {
   const iv = cfg.interval;
   const dots = $('#dots');
   if (dots.children.length !== iv) {
     dots.innerHTML = '<i></i>'.repeat(iv);
   }
-  const n = mode === 'long' && cycle > 0 && cycle % iv === 0 ? iv : cycle % iv;
+  const n = getCyclePos();
   dots.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < n));
+  updateCycleStatus();
 }
 
 function paint() {
@@ -731,6 +744,9 @@ const closeAllSheets = () => {
 const openSheet = type => {
   closeAllSheets();
   if (type === 'settings') {
+    clearTimeout(cycleNoticeTid);
+    cycleNoticeTid = 0;
+    updateCycleStatus();
     document.body.classList.add('open-settings');
     $('#sheet').inert = false;
   } else {
@@ -879,6 +895,7 @@ function syncSheet() {
   const pct = Math.round(cfg.volume * 100);
   $('#volume').value = pct;
   $('#volOut').textContent = pct + '%';
+  updateCycleStatus();
 }
 
 $('#sheet').addEventListener('click', e => {
@@ -887,8 +904,12 @@ $('#sheet').addEventListener('click', e => {
     const k = b.dataset.k, [lo, hi] = LIM[k];
     cfg[k] = Math.min(hi, Math.max(lo, cfg[k] + +b.dataset.d));
     save('pomo-cfg', cfg);
+    if (k === 'interval') {
+      clearTimeout(cycleNoticeTid);
+      cycleNoticeTid = 0;
+      renderDots();
+    }
     syncSheet();
-    if (k === 'interval') renderDots();
     if (!tid && k === mode && !(k === 'focus' && sessionTotalSec > 0)) {
       remain = total();
       savePomo();
@@ -904,6 +925,19 @@ $('#sheet').addEventListener('click', e => {
     beep(true);
   }
 });
+
+$('#resetCycleBtn').onclick = () => {
+  if (cycle === 0 && getCyclePos() === 0) return;
+  cycle = 0;
+  savePomo();
+  clearTimeout(cycleNoticeTid);
+  cycleNoticeTid = setTimeout(() => {
+    cycleNoticeTid = 0;
+    updateCycleStatus();
+  }, 1800);
+  renderDots();
+  showLabelNotice('サイクルをリセットしました');
+};
 
 $('#auto').onchange = e => { cfg.auto = e.target.checked; save('pomo-cfg', cfg); };
 $('#sound').onchange = e => {

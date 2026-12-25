@@ -177,6 +177,13 @@
       <button data-k="interval" data-d="1" aria-label="長休憩の間隔を1回増やす">＋</button>
     </div>
   </div>
+  <div class="row">
+    <div class="row-label">
+      <span>長休憩サイクル</span>
+      <small id="cycleStatus" aria-live="polite">現在 0/4 回</small>
+    </div>
+    <button type="button" id="resetCycleBtn" class="btn-sub" aria-describedby="cycleStatus">リセット</button>
+  </div>
 
   <label class="row">
     <span>自動で次のセッションへ進む</span>
